@@ -274,11 +274,12 @@ def deploy_remote(
         configure_kcli_remote_client,
         setup_remote_cluster_access,
         wait_for_cluster_ready,
+        verify_bootstrap_teardown,
         get_cluster_status,
         print_access_instructions,
         set_ssh_key_path,
     )
-    
+
     topology = get_cluster_topology_description(ctlplanes, workers)
     
     if ssh_key:
@@ -371,6 +372,11 @@ def deploy_remote(
     # consistent status output across both deploy paths.
     print("\nStep 6: Verifying cluster is ready...")
     wait_for_cluster_ready(remote_host, remote_user, api_ip, wait_timeout)
+
+    # Assert kcli actually completed the bootstrap teardown. If it did not,
+    # fail now with a clear message instead of leaving a silently-wedged
+    # cluster (missing bootstrap marker / stale bootstrap VM).
+    verify_bootstrap_teardown(remote_host, remote_user, cluster_name)
 
     # Step 7: Attach PCI GPU device(s) after the install, then wait for the
     # control plane to rejoin following the attach reboot.

@@ -774,6 +774,47 @@ def setup_remote_cluster_access(
     print(f"  Remote host configured for cluster access.")
 
 
+def verify_bootstrap_teardown(host: str, user: str, cluster_name: str) -> None:
+    """Fail loudly if openshift-install's bootstrap teardown did not complete.
+
+    Guards against regressing to the old "kill kcli early" flow, which left the
+    install deadlocked: without the kube-system/bootstrap marker the
+    openshift-apiserver-operator hangs at APIServicesAvailable:
+    PreconditionNotReady, and a leftover bootstrap VM / etcd member breaks
+    quorum. Raises DeployError if either problem is detected.
+    """
+    from vm import vm_exists
+
+    problems = []
+
+    bootstrap_vm = f"{cluster_name}-bootstrap"
+    if vm_exists(host, user, bootstrap_vm):
+        problems.append(
+            f"bootstrap VM '{bootstrap_vm}' still exists — teardown was skipped"
+        )
+
+    status = ssh_cmd(
+        host, user,
+        "export KUBECONFIG=/root/kubeconfig; "
+        "oc get configmap bootstrap -n kube-system "
+        "-o jsonpath='{.data.status}' 2>/dev/null",
+        check=False,
+    ).stdout.strip()
+    if status != "complete":
+        problems.append(
+            "kube-system/bootstrap ConfigMap is missing or not complete "
+            f"(status={status!r}); openshift-apiserver will hang at "
+            "APIServicesAvailable: PreconditionNotReady"
+        )
+
+    if problems:
+        raise DeployError(
+            "Bootstrap teardown verification failed:\n  - " + "\n  - ".join(problems)
+        )
+
+    print("  Bootstrap teardown verified (marker present, bootstrap VM gone).")
+
+
 def wait_for_cluster_ready(
     host: str,
     user: str,
